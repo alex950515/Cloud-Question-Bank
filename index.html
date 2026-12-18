@@ -60,9 +60,9 @@
     <h2><i class="fa-solid fa-lock"></i> 登入</h2>
     <p class="sub" id="sub">受邀對戰請使用邀請連結。</p>
     <div id="busy" hidden>載入中…</div>
-    <form id="f" autocomplete="on">
-      <input id="u" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required placeholder="帳號或 Email">
-      <input id="p" type="password" autocomplete="current-password" required placeholder="密碼">
+    <form id="f" autocomplete="off">
+      <input id="u" name="acct-nohist" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" readonly required placeholder="帳號或 Email">
+      <input id="p" name="pw-nohist" type="password" autocomplete="new-password" readonly required placeholder="密碼">
       <div id="err" role="alert"></div>
       <button id="go" type="submit">登入</button>
     </form>
@@ -84,6 +84,9 @@
   const isGuest = /[#&]pk=/.test(location.hash) || /^#[A-Za-z0-9]{6}$/.test(location.hash);
   window.addEventListener('hashchange', () => location.reload());
 
+  // 輸入框不留紀錄：不讓瀏覽器記住或自動填入帳密，回上一頁時也清空
+  ['u', 'p'].forEach(id => { const el = $(id); const on = () => { el.readOnly = false; }; el.addEventListener('focus', on); el.addEventListener('pointerdown', on); });
+  window.addEventListener('pageshow', () => { if ($('u')) { $('u').value = ''; $('p').value = ''; } });
   const say = (t, e) => { $('err').textContent = e || ''; if (t !== undefined) $('sub').textContent = t; };
   const show = (login) => { $('f').hidden = !login; $('busy').hidden = login; $('sub').hidden = !login; };
   const fail = (msg, retry) => { show(true); say('受邀對戰請使用邀請連結。', msg); if (retry && $('go')) $('go').disabled = false; };
