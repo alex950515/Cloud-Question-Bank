@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>雲端題庫檢索系統</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0c4a6e;font-family:system-ui,-apple-system,"Noto Sans TC","Microsoft JhengHei",sans-serif;color:#1e293b;padding:1rem}
+  .card{width:100%;max-width:22rem;background:#fff;border-radius:1.25rem;padding:1.75rem 1.5rem;box-shadow:0 10px 30px rgba(0,0,0,.25)}
+  h1{font-size:1.05rem;margin:0 0 .25rem;text-align:center}
+  p.sub{font-size:.75rem;color:#64748b;text-align:center;margin:0 0 1.25rem}
+  input{width:100%;padding:.65rem .8rem;margin-bottom:.7rem;border:1px solid #cbd5e1;border-radius:.7rem;font-size:.9rem;background:#f8fafc}
+  input:focus{outline:2px solid #38bdf8;background:#fff}
+  button{width:100%;padding:.7rem;border:0;border-radius:.7rem;background:#0284c7;color:#fff;font-weight:700;font-size:.9rem;cursor:pointer}
+  button:disabled{opacity:.6;cursor:default}
+  #err{min-height:1.2rem;margin:.1rem 0 .6rem;font-size:.75rem;font-weight:600;color:#e11d48;text-align:center}
+  #busy{text-align:center;font-size:.85rem;color:#475569;padding:1rem 0}
+  [hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>雲端題庫檢索系統</h1>
+  <p class="sub" id="sub">請登入</p>
+  <div id="busy" hidden>載入中…</div>
+  <form id="f" autocomplete="on">
+    <input id="u" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required placeholder="帳號或 Email">
+    <input id="p" type="password" autocomplete="current-password" required placeholder="密碼">
+    <div id="err" role="alert"></div>
+    <button id="go" type="submit">登入</button>
+  </form>
+</div>
+<noscript>需要啟用 JavaScript</noscript>
+<script>
+// 公開的載入頁：這裡沒有題庫系統的任何功能。登入通過後，才從資料庫把主程式抓下來執行。
+// 全部包在函式裡，避免佔用全域名稱 (主程式會在同一個視窗裡接著執行)。
+(async () => {
+  const FIREBASE = {
+    apiKey: 'AIzaSyCa2WFm9mmI-SHxE4ZmnqZHI1dWu7YQ0fA',
+    databaseURL: 'https://question-bank-b4207-default-rtdb.asia-southeast1.firebasedatabase.app'
+  };
+  const base = FIREBASE.databaseURL.replace(/\/+$/, '');
+  const SESSION_KEY = 'owner_session_v1', CFG_KEY = 'firebase_config_cache';
+  const $ = id => document.getElementById(id);
+  const isGuest = /[#&]pk=/.test(location.hash) || /^#[A-Za-z0-9]{6}$/.test(location.hash);
+  window.addEventListener('hashchange', () => location.reload());
+
+  const say = (t, e) => { $('err').textContent = e || ''; if (t !== undefined) $('sub').textContent = t; };
+  const show = (login) => { $('f').hidden = !login; $('busy').hidden = login; };
+  const fail = (msg, retry) => { show(true); say('請登入', msg); if (retry && $('go')) $('go').disabled = false; };
+
+  async function post(url, body, form) {
+    const r = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': form ? 'application/x-www-form-urlencoded' : 'application/json' },
+      body: form ? new URLSearchParams(body).toString() : JSON.stringify(body)
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { const e = new Error((j.error && j.error.message) || ('HTTP ' + r.status)); e.status = r.status; throw e; }
+    return j;
+  }
+  const tok = d => d.idToken || d.id_token;
+  const rtok = d => d.refreshToken || d.refresh_token;
+
+  async function loadCode(path, idToken) {
+    const r = await fetch(`${base}/app/${path}/html.json?auth=${encodeURIComponent(idToken)}`);
+    if (r.status === 401 || r.status === 403) { const e = new Error('denied'); e.denied = true; throw e; }
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const html = await r.json();
+    if (typeof html !== 'string' || html.length < 1000) throw new Error('empty');
+    return html;
+  }
+  function run(html) {
+    document.open();
+    document.write(html);
+    document.close();
+  }
+
+  // ---- 訪客 (PK 邀請連結)：匿名登入後只下載精簡的訪客版 ----
+  if (isGuest) {
+    show(false); say('連線中…');
+    try {
+      const d = await post(`https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=${encodeURIComponent(FIREBASE.apiKey)}`, { returnSecureToken: true });
+      run(await loadCode('guest', tok(d)));
+    } catch (e) { show(false); $('busy').textContent = '無法載入，請確認網路後重新整理'; }
+    return;
+  }
+
+  // ---- 擁有者／唯讀帳號 ----
+  async function enter(idToken, refreshToken) {
+    show(false); say('載入中…');
+    let html;
+    try {
+      // 擁有者拿完整版；唯讀名單上的人拿唯讀版；其他人兩個都被拒絕
+      try { html = await loadCode('main', idToken); }
+      catch (e) { if (!e.denied) throw e; html = await loadCode('reader', idToken); }
+    }
+    catch (e) {
+      if (e.denied) { localStorage.removeItem(SESSION_KEY); return fail('這個帳號沒有使用權限'); }
+      show(false); $('busy').innerHTML = '無法載入主程式，請檢查網路。<br><br><button id="retry">重試</button>';
+      $('retry').onclick = () => location.reload();
+      return;
+    }
+    // 交給主程式：它會用這個登入狀態直接解鎖，不用再登入一次
+    localStorage.setItem(CFG_KEY, JSON.stringify({ apiKey: FIREBASE.apiKey, databaseURL: FIREBASE.databaseURL }));
+    localStorage.setItem(SESSION_KEY, JSON.stringify({ apiKey: FIREBASE.apiKey, refreshToken }));
+    run(html);
+  }
+
+  $('f').addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const acc = $('u').value.trim(), email = acc && !acc.includes('@') ? acc + '@example.com' : acc;
+    if (!email || !$('p').value) return fail('請輸入帳號與密碼');
+    $('go').disabled = true; say(undefined, '');
+    try {
+      const d = await post(`https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${encodeURIComponent(FIREBASE.apiKey)}`,
+        { email, password: $('p').value, returnSecureToken: true });
+      $('p').value = '';
+      await enter(tok(d), rtok(d));
+    } catch (e) {
+      const c = String(e.message);
+      fail(/INVALID_LOGIN_CREDENTIALS|INVALID_PASSWORD|EMAIL_NOT_FOUND|INVALID_EMAIL/.test(c) ? '帳號或密碼錯誤'
+        : /TOO_MANY_ATTEMPTS/.test(c) ? '嘗試次數過多，請稍後再試' : '登入失敗，請稍後再試', true);
+    } finally { const g = $('go'); if (g) g.disabled = false; } // 登入成功後畫面已被主程式取代，按鈕不一定還在
+  });
+
+  // 已登入過：直接用保存的登入狀態
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(SESSION_KEY)); } catch (e) {}
+  if (saved && saved.refreshToken) {
+    show(false); say('載入中…');
+    try {
+      const d = await post(`https://securetoken.googleapis.com/v1/token?key=${encodeURIComponent(FIREBASE.apiKey)}`,
+        { grant_type: 'refresh_token', refresh_token: saved.refreshToken }, true);
+      await enter(tok(d), rtok(d) || saved.refreshToken);
+    } catch (e) {
+      if (e.status >= 400 && e.status < 500) { localStorage.removeItem(SESSION_KEY); fail('登入已失效，請重新登入'); }
+      else { show(false); $('busy').innerHTML = '目前連不上登入服務，請檢查網路。<br><br><button id="retry">重試</button>'; $('retry').onclick = () => location.reload(); }
+    }
+  } else show(true);
+})();
+</script>
+</body>
+</html>
