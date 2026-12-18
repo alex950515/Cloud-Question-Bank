@@ -4,34 +4,72 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>雲端題庫檢索系統</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 <style>
   *{box-sizing:border-box}
-  body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0c4a6e;font-family:system-ui,-apple-system,"Noto Sans TC","Microsoft JhengHei",sans-serif;color:#1e293b;padding:1rem}
-  .card{width:100%;max-width:22rem;background:#fff;border-radius:1.25rem;padding:1.75rem 1.5rem;box-shadow:0 10px 30px rgba(0,0,0,.25)}
-  h1{font-size:1.05rem;margin:0 0 .25rem;text-align:center}
-  p.sub{font-size:.75rem;color:#64748b;text-align:center;margin:0 0 1.25rem}
-  input{width:100%;padding:.65rem .8rem;margin-bottom:.7rem;border:1px solid #cbd5e1;border-radius:.7rem;font-size:.9rem;background:#f8fafc}
-  input:focus{outline:2px solid #38bdf8;background:#fff}
-  button{width:100%;padding:.7rem;border:0;border-radius:.7rem;background:#0284c7;color:#fff;font-weight:700;font-size:.9rem;cursor:pointer}
+  body{margin:0;min-height:100vh;display:flex;padding:1rem;background:#f1f5f9;font-family:'Inter',system-ui,-apple-system,"Noto Sans TC","Microsoft JhengHei",sans-serif;color:#334155;-webkit-font-smoothing:antialiased}
+  html.dark body{background:#020617;color:#e2e8f0}
+  .card{width:100%;max-width:48rem;margin:auto;display:grid;grid-template-columns:1fr;border-radius:1.5rem;overflow:hidden;box-shadow:0 10px 15px -3px rgba(0,0,0,.1),0 4px 6px -4px rgba(0,0,0,.1);border:1px solid #e2e8f0;background:#fff}
+  html.dark .card{background:#0f172a;border-color:#1e293b}
+  @media(min-width:768px){.card{grid-template-columns:1fr 1fr}}
+  .band{background:#075985;color:#fff;padding:1.5rem}
+  .band>*+*{margin-top:1.25rem}
+  @media(min-width:768px){.band{padding:2rem}}
+  .logo{width:3.5rem;height:3.5rem;border-radius:1rem;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.25);display:flex;align-items:center;justify-content:center;font-size:1.5rem;color:#bae6fd}
+  .band h1{margin:0;font-size:1.5rem;font-weight:900;line-height:2rem}
+  .band .tag{margin:.25rem 0 0;font-size:.75rem;color:rgba(224,242,254,.8)}
+  .feat{list-style:none;margin:1.25rem 0 0;padding:0;display:none}
+  @media(min-width:768px){.feat{display:block}}
+  .feat li{display:flex;align-items:center;gap:.75rem}
+  .feat li+li{margin-top:.75rem}
+  .feat .ic{width:2.25rem;height:2.25rem;flex:none;border-radius:.75rem;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.2);display:flex;align-items:center;justify-content:center;color:#bae6fd}
+  .feat b{display:block;font-size:.875rem}
+  .feat span.d{font-size:11px;color:rgba(224,242,254,.75)}
+  .side{padding:1.5rem;align-self:center;width:100%}
+  @media(min-width:768px){.side{padding:2rem}}
+  .side h2{margin:0;font-size:1rem;font-weight:700;color:#1e293b}
+  html.dark .side h2{color:#f1f5f9}
+  .side h2 i{color:#0ea5e9;margin-right:.25rem}
+  p.sub{margin:.55rem 0 .85rem;font-size:11px;color:#94a3b8}
+  input{display:block;width:100%;margin-bottom:.875rem;padding:.625rem .875rem;font:inherit;font-size:.875rem;background:#f8fafc;border:1px solid #e2e8f0;border-radius:.75rem;color:#1e293b;outline:none}
+  input:focus{box-shadow:0 0 0 2px rgba(56,189,248,.5)}
+  html.dark input{background:#1e293b;border-color:#334155;color:#f1f5f9}
+  button{width:100%;padding:.625rem;border:0;border-radius:.75rem;background:#0284c7;color:#fff;font:inherit;font-size:.875rem;font-weight:700;cursor:pointer}
+  button:hover{background:#0369a1}
   button:disabled{opacity:.6;cursor:default}
-  #err{min-height:1.2rem;margin:.1rem 0 .6rem;font-size:.75rem;font-weight:600;color:#e11d48;text-align:center}
-  #busy{text-align:center;font-size:.85rem;color:#475569;padding:1rem 0}
+  #err{min-height:1.1rem;margin:0 0 .6rem;font-size:.75rem;font-weight:600;color:#f43f5e;text-align:center}
+  #busy{text-align:center;font-size:.875rem;color:#64748b;padding:1.5rem 0}
   [hidden]{display:none!important}
 </style>
 </head>
 <body>
 <div class="card">
-  <h1>雲端題庫檢索系統</h1>
-  <p class="sub" id="sub">請登入</p>
-  <div id="busy" hidden>載入中…</div>
-  <form id="f" autocomplete="on">
-    <input id="u" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required placeholder="帳號或 Email">
-    <input id="p" type="password" autocomplete="current-password" required placeholder="密碼">
-    <div id="err" role="alert"></div>
-    <button id="go" type="submit">登入</button>
-  </form>
+  <div class="band">
+    <div class="logo"><i class="fa-solid fa-book-bookmark"></i></div>
+    <div>
+      <h1>雲端題庫檢索系統</h1>
+      <p class="tag">整理題目、模擬測驗，再找朋友來一場 PK</p>
+    </div>
+    <ul class="feat">
+      <li><span class="ic"><i class="fa-solid fa-magnifying-glass"></i></span><span><b>題庫檢索</b><span class="d">多層分類，快速找到題目與答案</span></span></li>
+      <li><span class="ic"><i class="fa-solid fa-pen-ruler"></i></span><span><b>模擬測驗</b><span class="d">自選單元、題數與題型</span></span></li>
+      <li><span class="ic"><i class="fa-solid fa-bolt"></i></span><span><b>PK 對戰</b><span class="d">用房號邀請朋友比速度和正確率</span></span></li>
+    </ul>
+  </div>
+  <div class="side">
+    <h2><i class="fa-solid fa-lock"></i> 登入</h2>
+    <p class="sub" id="sub">受邀對戰請使用邀請連結。</p>
+    <div id="busy" hidden>載入中…</div>
+    <form id="f" autocomplete="on">
+      <input id="u" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required placeholder="帳號或 Email">
+      <input id="p" type="password" autocomplete="current-password" required placeholder="密碼">
+      <div id="err" role="alert"></div>
+      <button id="go" type="submit">登入</button>
+    </form>
+  </div>
 </div>
 <noscript>需要啟用 JavaScript</noscript>
+<script>try{if(localStorage.getItem('theme_mode')==='dark')document.documentElement.classList.add('dark')}catch(e){}</script>
 <script>
 // 公開的載入頁：這裡沒有題庫系統的任何功能。登入通過後，才從資料庫把主程式抓下來執行。
 // 全部包在函式裡，避免佔用全域名稱 (主程式會在同一個視窗裡接著執行)。
@@ -47,8 +85,8 @@
   window.addEventListener('hashchange', () => location.reload());
 
   const say = (t, e) => { $('err').textContent = e || ''; if (t !== undefined) $('sub').textContent = t; };
-  const show = (login) => { $('f').hidden = !login; $('busy').hidden = login; };
-  const fail = (msg, retry) => { show(true); say('請登入', msg); if (retry && $('go')) $('go').disabled = false; };
+  const show = (login) => { $('f').hidden = !login; $('busy').hidden = login; $('sub').hidden = !login; };
+  const fail = (msg, retry) => { show(true); say('受邀對戰請使用邀請連結。', msg); if (retry && $('go')) $('go').disabled = false; };
 
   async function post(url, body, form) {
     const r = await fetch(url, {
