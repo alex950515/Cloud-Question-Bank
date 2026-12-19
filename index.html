@@ -40,11 +40,13 @@
   #err{min-height:1.1rem;margin:0 0 .6rem;font-size:.75rem;font-weight:600;color:#f43f5e;text-align:center}
   #busy{text-align:center;font-size:.875rem;color:#64748b;padding:1.5rem 0}
   input.mask{-webkit-text-security:disc;text-security:disc}
+  #boot{margin:auto;font-size:.875rem;color:#64748b}
+  html.dark #boot{color:#94a3b8}
   [hidden]{display:none!important}
 </style>
 </head>
 <body>
-<div class="card">
+<div class="card" id="card" hidden>
   <div class="band">
     <div class="logo"><i class="fa-solid fa-book-bookmark"></i></div>
     <div>
@@ -69,11 +71,12 @@
     </form>
   </div>
 </div>
+<div id="boot">載入中…</div>
 <noscript>需要啟用 JavaScript</noscript>
-<script>try{if(localStorage.getItem('theme_mode')==='dark')document.documentElement.classList.add('dark')}catch(e){}</script>
+<script>try{if(!(/[#&]pk=/.test(location.hash)||/^#[A-Za-z0-9]{6}$/.test(location.hash))&&localStorage.getItem('theme_mode')==='dark')document.documentElement.classList.add('dark')}catch(e){}</script>
 <script>
-// 公開的載入頁：這裡沒有題庫系統的任何功能。登入通過後，才從資料庫把主程式抓下來執行。
-// 全部包在函式裡，避免佔用全域名稱 (主程式會在同一個視窗裡接著執行)。
+// 公開的載入頁：這裡沒有題庫系統的任何功能。登入通過後，才從資料庫把程式抓下來執行。
+// 全部包在函式裡，避免佔用全域名稱 (後面載入的程式會在同一個視窗裡接著執行)。
 (async () => {
   const FIREBASE = {
     apiKey: 'AIzaSyCa2WFm9mmI-SHxE4ZmnqZHI1dWu7YQ0fA',
@@ -82,7 +85,8 @@
   const base = FIREBASE.databaseURL.replace(/\/+$/, '');
   const SESSION_KEY = 'owner_session_v1', CFG_KEY = 'firebase_config_cache';
   const $ = id => document.getElementById(id);
-  const isGuest = /[#&]pk=/.test(location.hash) || /^#[A-Za-z0-9]{6}$/.test(location.hash);
+  // PK 邀請連結 (#pk=… 或 #6碼房號)：也要先登入；訪客路線完全不讀寫瀏覽器本機儲存
+  const viaLink = /[#&]pk=/.test(location.hash) || /^#[A-Za-z0-9]{6}$/.test(location.hash);
   window.addEventListener('hashchange', () => location.reload());
 
   // 密碼欄用「遮蔽的文字欄」，瀏覽器就不會跳出建議密碼或儲存密碼；不支援遮蔽的瀏覽器改回一般密碼欄
@@ -90,9 +94,13 @@
   // 輸入框不留紀錄：不讓瀏覽器記住或自動填入帳密，回上一頁時也清空
   ['u', 'p'].forEach(id => { const el = $(id); const on = () => { el.readOnly = false; }; el.addEventListener('focus', on); el.addEventListener('pointerdown', on); });
   window.addEventListener('pageshow', () => { if ($('u')) { $('u').value = ''; $('p').value = ''; } });
-  const say = (t, e) => { $('err').textContent = e || ''; if (t !== undefined) $('sub').textContent = t; };
-  const show = (login) => { $('f').hidden = !login; $('busy').hidden = login; $('sub').hidden = !login; };
-  const fail = (msg, retry) => { show(true); say('受邀對戰請使用邀請連結。', msg); if (retry && $('go')) $('go').disabled = false; };
+
+  // 三種畫面：form = 登入表單；busy = 剛按下登入；boot = 還原登入狀態中 (整張卡片先不顯示，免得一閃而過)
+  const view = v => { $('card').hidden = v === 'boot'; $('boot').hidden = v !== 'boot'; $('f').hidden = v !== 'form'; $('busy').hidden = v !== 'busy'; $('sub').hidden = v !== 'form'; };
+  const SUB = viaLink ? '請先登入，再加入 PK 對戰。' : '帳號由管理員建立。';
+  const say = (e) => { $('err').textContent = e || ''; };
+  const fail = (msg, retry) => { view('form'); $('sub').textContent = SUB; say(msg); if (retry && $('go')) $('go').disabled = false; };
+  const stuck = html => { view('busy'); $('card').hidden = false; $('boot').hidden = true; $('busy').innerHTML = html + '<br><br><button id="retry">重試</button>'; $('retry').onclick = () => location.reload(); };
 
   async function post(url, body, form) {
     const r = await fetch(url, {
@@ -115,74 +123,75 @@
     if (typeof html !== 'string' || html.length < 1000) throw new Error('empty');
     return html;
   }
+  // 依序嘗試：前一份被規則拒絕才換下一份；全部被拒絕就丟出 denied
+  async function loadFirst(paths, idToken) {
+    for (const path of paths) {
+      try { return { kind: path, html: await loadCode(path, idToken) }; }
+      catch (e) { if (!e.denied) throw e; }
+    }
+    const e = new Error('denied'); e.denied = true; throw e;
+  }
   function run(html) {
     document.open();
     document.write(html);
     document.close();
   }
 
-  // ---- 訪客 (PK 邀請連結)：匿名登入後只下載精簡的訪客版 ----
-  if (isGuest) {
-    show(false); say('連線中…');
+  // auth = 登入或換發權杖的回應；boot = 從已保存的登入狀態進來 (畫面維持空白載入中)
+  async function enter(auth, boot, savedRefresh) {
+    const idToken = tok(auth), refreshToken = rtok(auth) || savedRefresh;
+    if (!boot) view('busy');
+    let got;
     try {
-      const d = await post(`https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=${encodeURIComponent(FIREBASE.apiKey)}`, { returnSecureToken: true });
-      run(await loadCode('guest', tok(d)));
-    } catch (e) { show(false); $('busy').textContent = '無法載入，請確認網路後重新整理'; }
-    return;
-  }
-
-  // ---- 擁有者／唯讀帳號 ----
-  async function enter(idToken, refreshToken) {
-    show(false); say('載入中…');
-    let html;
-    try {
-      // 擁有者拿完整版；唯讀名單上的人拿唯讀版；其他人兩個都被拒絕
-      try { html = await loadCode('main', idToken); }
-      catch (e) { if (!e.denied) throw e; html = await loadCode('reader', idToken); }
+      // 邀請連結只拿訪客版；一般登入：管理員拿完整版、唯讀名單拿唯讀版、訪客名單拿訪客版
+      got = await loadFirst(viaLink ? ['guest'] : ['main', 'reader', 'guest'], idToken);
+    } catch (e) {
+      if (e.denied) { try { localStorage.removeItem(SESSION_KEY); } catch (x) {} return fail('這個帳號沒有使用權限'); }
+      return stuck('無法載入程式，請檢查網路。');
     }
-    catch (e) {
-      if (e.denied) { localStorage.removeItem(SESSION_KEY); return fail('這個帳號沒有使用權限'); }
-      show(false); $('busy').innerHTML = '無法載入主程式，請檢查網路。<br><br><button id="retry">重試</button>';
-      $('retry').onclick = () => location.reload();
-      return;
+    if (got.kind === 'guest') {
+      // 訪客：登入資料只放記憶體交給訪客版，不寫入瀏覽器本機儲存
+      window.__guestAuth = { localId: auth.localId || auth.user_id, idToken, refreshToken, expiresIn: auth.expiresIn || auth.expires_in || 3600 };
+      if (!viaLink) { try { if (localStorage.getItem(SESSION_KEY)) localStorage.removeItem(SESSION_KEY); } catch (x) {} } // 這台裝置若殘留舊的管理員／唯讀登入狀態就清掉
+    } else {
+      // 管理員／唯讀：交給主程式，它會用這個登入狀態直接解鎖，不用再登入一次
+      localStorage.setItem(CFG_KEY, JSON.stringify({ apiKey: FIREBASE.apiKey, databaseURL: FIREBASE.databaseURL }));
+      localStorage.setItem(SESSION_KEY, JSON.stringify({ apiKey: FIREBASE.apiKey, refreshToken }));
     }
-    // 交給主程式：它會用這個登入狀態直接解鎖，不用再登入一次
-    localStorage.setItem(CFG_KEY, JSON.stringify({ apiKey: FIREBASE.apiKey, databaseURL: FIREBASE.databaseURL }));
-    localStorage.setItem(SESSION_KEY, JSON.stringify({ apiKey: FIREBASE.apiKey, refreshToken }));
-    run(html);
+    run(got.html);
   }
 
   $('f').addEventListener('submit', async ev => {
     ev.preventDefault();
     const acc = $('u').value.trim(), email = acc && !acc.includes('@') ? acc + '@example.com' : acc;
     if (!email || !$('p').value) return fail('請輸入帳號與密碼');
-    $('go').disabled = true; say(undefined, '');
+    $('go').disabled = true; say('');
     try {
       const d = await post(`https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${encodeURIComponent(FIREBASE.apiKey)}`,
         { email, password: $('p').value, returnSecureToken: true });
       $('p').value = '';
-      await enter(tok(d), rtok(d));
+      await enter(d, false);
     } catch (e) {
       const c = String(e.message);
       fail(/INVALID_LOGIN_CREDENTIALS|INVALID_PASSWORD|EMAIL_NOT_FOUND|INVALID_EMAIL/.test(c) ? '帳號或密碼錯誤'
         : /TOO_MANY_ATTEMPTS/.test(c) ? '嘗試次數過多，請稍後再試' : '登入失敗，請稍後再試', true);
-    } finally { const g = $('go'); if (g) g.disabled = false; } // 登入成功後畫面已被主程式取代，按鈕不一定還在
+    } finally { const g = $('go'); if (g) g.disabled = false; } // 登入成功後畫面已被取代，按鈕不一定還在
   });
 
-  // 已登入過：直接用保存的登入狀態
+  // 已登入過 (只限管理員／唯讀)：直接用保存的登入狀態，期間不顯示登入卡片
   let saved = null;
-  try { saved = JSON.parse(localStorage.getItem(SESSION_KEY)); } catch (e) {}
+  if (!viaLink) { try { saved = JSON.parse(localStorage.getItem(SESSION_KEY)); } catch (e) {} }
   if (saved && saved.refreshToken) {
-    show(false); say('載入中…');
+    view('boot');
     try {
       const d = await post(`https://securetoken.googleapis.com/v1/token?key=${encodeURIComponent(FIREBASE.apiKey)}`,
         { grant_type: 'refresh_token', refresh_token: saved.refreshToken }, true);
-      await enter(tok(d), rtok(d) || saved.refreshToken);
+      await enter(d, true, saved.refreshToken);
     } catch (e) {
-      if (e.status >= 400 && e.status < 500) { localStorage.removeItem(SESSION_KEY); fail('登入已失效，請重新登入'); }
-      else { show(false); $('busy').innerHTML = '目前連不上登入服務，請檢查網路。<br><br><button id="retry">重試</button>'; $('retry').onclick = () => location.reload(); }
+      if (e.status >= 400 && e.status < 500) { try { localStorage.removeItem(SESSION_KEY); } catch (x) {} fail('登入已失效，請重新登入'); }
+      else stuck('目前連不上登入服務，請檢查網路。');
     }
-  } else show(true);
+  } else { view('form'); $('sub').textContent = SUB; }
 })();
 </script>
 </body>
